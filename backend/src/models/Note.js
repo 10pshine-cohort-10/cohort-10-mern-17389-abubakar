@@ -1,0 +1,35 @@
+import mongoose from 'mongoose';
+
+const noteSchema = new mongoose.Schema(
+  {
+    title: {
+      type: String,
+      required: [true, 'A title is required'],
+      trim: true,
+      maxlength: [120, 'Title must be 120 characters or fewer'],
+    },
+    content: {
+      type: String,
+      trim: true,
+      maxlength: [10000, 'Content must be 10,000 characters or fewer'],
+      default: '',
+    },
+    tags: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (tags) => tags.length <= 8 && tags.every((tag) => tag.length <= 24),
+        message: 'Use up to 8 tags, each 24 characters or fewer',
+      },
+    },
+    isPinned: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  { timestamps: true },
+);
+
+noteSchema.index({ isPinned: -1, updatedAt: -1 });
+
+export default mongoose.model('Note', noteSchema);
