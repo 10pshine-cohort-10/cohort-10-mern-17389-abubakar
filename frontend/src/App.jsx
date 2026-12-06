@@ -23,6 +23,7 @@ import { createPortal } from 'react-dom';
 import { notesApi } from './api.js';
 import AuthPage from './AuthPage.jsx';
 import { AuthProvider, useAuth } from './AuthContext.jsx';
+import { createNoteWriteQueue } from './noteWriteQueue.js';
 
 const dateFormatter = new Intl.DateTimeFormat('en', {
   month: 'short',
@@ -241,6 +242,7 @@ function AuthenticationGate() {
 
 function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   const [notes, setNotes] = useState([]);
+  const notesRef = useRef([]);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [editorError, setEditorError] = useState('');
@@ -256,6 +258,38 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   const appShellRef = useRef(null);
   const mutationVersionRef = useRef(0);
   const loadRequestIdRef = useRef(0);
+  const noteWriteQueueRef = useRef(null);
+  if (!noteWriteQueueRef.current) {
+    noteWriteQueueRef.current = createNoteWriteQueue();
+  }
+
+  function updateNotes(updater) {
+    const nextNotes = typeof updater === 'function' ? updater(notesRef.current) : updater;
+    notesRef.current = nextNotes;
+    setNotes(nextNotes);
+  }
+
+  function sortNotes(notesToSort) {
+    return [...notesToSort].sort(
+      (a, b) => Number(b.isPinned) - Number(a.isPinned) || new Date(b.updatedAt) - new Date(a.updatedAt),
+    );
+  }
+
+  async function updateNote(noteId, payloadOrFactory) {
+    return noteWriteQueueRef.current(noteId, async () => {
+      const currentNote = notesRef.current.find((note) => note._id === noteId);
+      const payload = typeof payloadOrFactory === 'function'
+        ? payloadOrFactory(currentNote)
+        : payloadOrFactory;
+      if (payload === null) return null;
+
+      const data = await notesApi.update(noteId, payload);
+      updateNotes((current) => sortNotes(current.map((note) => (
+        note._id === noteId ? data.note : note
+      ))));
+      return data.note;
+    });
+  }
 
   useEffect(() => {
     if (appShellRef.current) appShellRef.current.inert = editorOpen;
@@ -275,7 +309,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
     try {
       const data = await notesApi.list();
       if (requestId === loadRequestIdRef.current && mutationVersion === mutationVersionRef.current) {
-        setNotes(data.notes);
+        updateNotes(data.notes);
       }
     } catch (error) {
       if (requestId === loadRequestIdRef.current && mutationVersion === mutationVersionRef.current) {
@@ -339,18 +373,16 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
     setEditorError('');
     try {
       const data = noteBeingEdited
-        ? await notesApi.update(noteBeingEdited._id, noteData)
+        ? await updateNote(noteBeingEdited._id, noteData)
         : await notesApi.create(noteData);
-      setNotes((current) => {
-        const next = noteBeingEdited
-          ? current.map((note) => note._id === data.note._id ? data.note : note)
-          : [data.note, ...current];
-        return next.sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || new Date(b.updatedAt) - new Date(a.updatedAt));
-      });
+      if (!noteBeingEdited) {
+        updateNotes((current) => sortNotes([data.note, ...current]));
+      }
       if (sessionId === editorSessionRef.current) closeEditor(sessionId);
     } catch (error) {
       if (sessionId === editorSessionRef.current) setEditorError(error.message);
     } finally {
+      mutationVersionRef.current += 1;
       if (sessionId === editorSessionRef.current) setSaving(false);
     }
   }
@@ -358,11 +390,13 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   async function togglePin(note) {
     mutationVersionRef.current += 1;
     try {
-      const data = await notesApi.update(note._id, { isPinned: !note.isPinned });
-      setNotes((current) => current.map((item) => item._id === note._id ? data.note : item)
-        .sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || new Date(b.updatedAt) - new Date(a.updatedAt)));
+      await updateNote(note._id, (currentNote) => (
+        currentNote ? { isPinned: !currentNote.isPinned } : null
+      ));
     } catch (error) {
       setPageError(error.message);
+    } finally {
+      mutationVersionRef.current += 1;
     }
   }
 
@@ -370,10 +404,14 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
     if (!window.confirm(`Delete “${note.title}”? This cannot be undone.`)) return;
     mutationVersionRef.current += 1;
     try {
-      await notesApi.remove(note._id);
-      setNotes((current) => current.filter((item) => item._id !== note._id));
+      await noteWriteQueueRef.current(note._id, async () => {
+        await notesApi.remove(note._id);
+        updateNotes((current) => current.filter((item) => item._id !== note._id));
+      });
     } catch (error) {
       setPageError(error.message);
+    } finally {
+      mutationVersionRef.current += 1;
     }
   }
 
