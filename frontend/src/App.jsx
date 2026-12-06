@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Lightbulb,
   LoaderCircle,
+  LogOut,
   MoreHorizontal,
   Pin,
   Plus,
@@ -18,7 +19,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { notesApi } from './api.js';
+import AuthPage from './AuthPage.jsx';
+import { AuthProvider, useAuth } from './AuthContext.jsx';
 
 const dateFormatter = new Intl.DateTimeFormat('en', {
   month: 'short',
@@ -202,7 +206,40 @@ function EmptyState({ query, onCreate }) {
   );
 }
 
-export default function App() {
+function AuthenticationGate() {
+  const { user, status, error, retry, logout, notice, clearNotice } = useAuth();
+
+  if (status === 'loading') {
+    return <main className="auth-screen"><p className="auth-loading" role="status">Checking your session…</p></main>;
+  }
+
+  if (status === 'error') {
+    return (
+      <main className="auth-screen">
+        <section className="auth-panel">
+          <h1>Could not connect</h1>
+          <p className="auth-error" role="alert">{error}</p>
+          <button className="button button-primary auth-submit" type="button" onClick={retry}>Try again</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return <AuthPage />;
+  }
+
+  return (
+    <NotesDashboard
+      user={user}
+      onLogout={logout}
+      authNotice={notice}
+      clearAuthNotice={clearNotice}
+    />
+  );
+}
+
+function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
@@ -350,8 +387,16 @@ export default function App() {
     setActiveTag(tag);
   }
 
+  async function handleLogout() {
+    setPageError('');
+    try {
+      await onLogout();
+    } catch (error) {
+      setPageError(error.message);
+    }
+  }
+
   return (
-  <>
     <div className="app-shell" ref={appShellRef} aria-hidden={editorOpen}>
       <aside className="sidebar">
         <a className="brand" href="#" aria-label="Memo home">
@@ -395,8 +440,8 @@ export default function App() {
             <ArrowUpRight size={14} className="tip-arrow" />
           </div>
           <div className="profile-row">
-            <div className="profile-avatar">A</div>
-            <div className="profile-copy"><strong>Guest</strong><span>Local demo</span></div>
+            <div className="profile-avatar">{user.email.charAt(0).toUpperCase()}</div>
+            <div className="profile-copy"><strong>{user.email}</strong><span>Personal account</span></div>
             <MoreHorizontal size={18} />
           </div>
         </div>
@@ -411,11 +456,22 @@ export default function App() {
               <input aria-label="Search notes" placeholder="Search anything..." value={query} onChange={(event) => setQuery(event.target.value)} />
               <kbd>⌘ K</kbd>
             </div>
+            <button className="button button-quiet logout-button" type="button" onClick={handleLogout} aria-label="Log out">
+              <LogOut size={15} /><span>Log out</span>
+            </button>
             <button className="button button-primary new-note-button" onClick={openCreate}><Plus size={16} /> New note</button>
           </div>
         </header>
 
         <div className="content-wrap">
+          {authNotice && (
+            <div className="success-banner" role="status">
+              <span>{authNotice}</span>
+              <button className="icon-button" type="button" onClick={clearAuthNotice} aria-label="Dismiss message">
+                <X size={15} />
+              </button>
+            </div>
+          )}
           <section className="welcome-row">
             <div>
               <div className="eyebrow"><Sparkles size={13} /> YOUR PERSONAL SPACE</div>
@@ -476,19 +532,26 @@ export default function App() {
           </footer>
         </div>
       </main>
+      {editorOpen && createPortal(
+        <NoteEditor
+          key={editorSessionId}
+          note={editorNote}
+          sessionId={editorSessionId}
+          onClose={() => closeEditor(editorSessionId)}
+          onSave={saveNote}
+          saving={saving}
+          error={editorError}
+        />,
+        document.body,
+      )}
     </div>
+  );
+}
 
-    {editorOpen && (
-      <NoteEditor
-        key={editorSessionId}
-        note={editorNote}
-        sessionId={editorSessionId}
-        onClose={() => closeEditor(editorSessionId)}
-        onSave={saveNote}
-        saving={saving}
-        error={editorError}
-      />
-    )}
-  </>
+export default function App() {
+  return (
+    <AuthProvider>
+      <AuthenticationGate />
+    </AuthProvider>
   );
 }

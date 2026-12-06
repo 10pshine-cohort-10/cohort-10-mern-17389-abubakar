@@ -2,6 +2,11 @@ import mongoose from 'mongoose';
 
 const noteSchema = new mongoose.Schema(
   {
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
     title: {
       type: String,
       required: [true, 'A title is required'],
@@ -31,5 +36,6 @@ const noteSchema = new mongoose.Schema(
 );
 
 noteSchema.index({ isPinned: -1, updatedAt: -1 });
+noteSchema.index({ owner: 1, isPinned: -1, updatedAt: -1 });
 
 export default mongoose.model('Note', noteSchema);

@@ -1,21 +1,18 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import asyncHandler from '../middleware/asyncHandler.js';
 import Note from '../models/Note.js';
 
 const router = Router();
 
-function asyncHandler(handler) {
-  return async (req, res, next) => {
-    try {
-      await handler(req, res, next);
-    } catch (error) {
-      next(error);
-    }
-  };
-}
-
 function isValidId(id) {
   return mongoose.isValidObjectId(id);
+}
+
+function publicNote(note) {
+  const result = note.toObject();
+  delete result.owner;
+  return result;
 }
 
 function parseTags(tags) {
@@ -92,8 +89,11 @@ function noteInput(body, { partial = false } = {}) {
 
 router.get(
   '/',
-  asyncHandler(async (_req, res) => {
-    const notes = await Note.find().sort({ isPinned: -1, updatedAt: -1 }).lean();
+  asyncHandler(async (req, res) => {
+    const notes = await Note.find({ owner: req.user._id })
+      .select('-owner')
+      .sort({ isPinned: -1, updatedAt: -1 })
+      .lean();
     res.json({ notes });
   }),
 );
@@ -101,8 +101,8 @@ router.get(
 router.post(
   '/',
   asyncHandler(async (req, res) => {
-    const note = await Note.create(noteInput(req.body));
-    res.status(201).json({ note });
+    const note = await Note.create({ ...noteInput(req.body), owner: req.user._id });
+    res.status(201).json({ note: publicNote(note) });
   }),
 );
 
@@ -113,16 +113,17 @@ router.patch(
       return res.status(400).json({ message: 'Note ID is invalid' });
     }
 
-    const note = await Note.findByIdAndUpdate(req.params.id, noteInput(req.body, { partial: true }), {
-      new: true,
-      runValidators: true,
-    });
+    const note = await Note.findOneAndUpdate(
+      { _id: req.params.id, owner: req.user._id },
+      noteInput(req.body, { partial: true }),
+      { new: true, runValidators: true },
+    );
 
     if (!note) {
       return res.status(404).json({ message: 'Note not found' });
     }
 
-    return res.json({ note });
+    return res.json({ note: publicNote(note) });
   }),
 );
 
@@ -133,7 +134,7 @@ router.delete(
       return res.status(400).json({ message: 'Note ID is invalid' });
     }
 
-    const note = await Note.findByIdAndDelete(req.params.id);
+    const note = await Note.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
     if (!note) {
       return res.status(404).json({ message: 'Note not found' });
     }

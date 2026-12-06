@@ -1,9 +1,7 @@
 Cohort 10 — MERN (NodeJS+ReactJS) assignment for Abubakar Bin Hassan
 # Notes App
 
-A dark-themed notes dashboard with create, edit, delete, pin, tag, and search. React frontend (`frontend/`) and Express/MongoDB API (`backend/`).
-
-> Local use only. Authentication is not implemented yet, so don't expose this API to the internet or store private notes.
+A dark-themed notes dashboard with signup, login, and per-user create, edit, delete, pin, tag, and search. React frontend (`frontend/`) and Express/MongoDB API (`backend/`).
 
 ## Requirements
 
@@ -15,11 +13,13 @@ A dark-themed notes dashboard with create, edit, delete, pin, tag, and search. R
 ```powershell
 cd backend
 npm install
-Copy-Item .env.example .env  
+Copy-Item .env.example .env
+# Set JWT_SECRET in .env to a random value of at least 32 characters.
+# Example: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 npm run dev
 ```
 
-API runs at `http://localhost:4000` (health check: `/api/health`).
+The API binds to `127.0.0.1:4000` (health check: `/api/health`). Authentication uses an HttpOnly, SameSite=Lax cookie. Set `CLIENT_URL` to the frontend origin(s) and use HTTPS in production.
 
 ## Run the frontend
 
@@ -29,7 +29,13 @@ In a second terminal:
 cd frontend
 npm install
 Copy-Item .env.example .env
-npm run dev
+npm run dev -- --host 127.0.0.1
 ```
 
-Open `http://localhost:5173`.
+Open `http://127.0.0.1:5173` so the frontend and API use the same site for the authentication cookie.
+
+Sign up from the landing page to create an account. Notes are private to the account that created them. Authentication endpoints are `/api/auth/signup`, `/api/auth/login`, `/api/auth/logout`, and `/api/auth/me`.
+
+Notes created before authentication was added have no owner and are intentionally excluded from account queries.
+
+Run `npm test` from `backend/` for the API authentication and ownership tests, and from `frontend/` for form validation tests. Run `npm run check` from `backend/` to validate backend JavaScript.
