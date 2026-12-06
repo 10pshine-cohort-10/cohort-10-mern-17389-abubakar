@@ -251,6 +251,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   const [notes, setNotes] = useState([]);
   const notesRef = useRef([]);
   const [loading, setLoading] = useState(true);
+  const [notesLoaded, setNotesLoaded] = useState(false);
   const [pageError, setPageError] = useState('');
   const [editorError, setEditorError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -317,6 +318,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
       const data = await notesApi.list();
       if (requestId === loadRequestIdRef.current && mutationVersion === mutationVersionRef.current) {
         updateNotes(data.notes);
+        setNotesLoaded(true);
       }
     } catch (error) {
       if (requestId === loadRequestIdRef.current && mutationVersion === mutationVersionRef.current) {
@@ -360,6 +362,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   }
 
   function openCreate() {
+    if (!notesLoaded) return;
     openEditor(null);
   }
 
@@ -507,7 +510,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
             <button className="button button-quiet logout-button" type="button" onClick={handleLogout} aria-label="Log out">
               <LogOut size={15} /><span>Log out</span>
             </button>
-            <button className="button button-primary new-note-button" onClick={openCreate}><Plus size={16} /> New note</button>
+            <button className="button button-primary new-note-button" onClick={openCreate} disabled={!notesLoaded}><Plus size={16} /> New note</button>
           </div>
         </header>
 
