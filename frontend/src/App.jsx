@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -30,11 +30,47 @@ function formatDate(date) {
   return dateFormatter.format(new Date(date));
 }
 
-function NoteEditor({ note, onClose, onSave, saving, error }) {
+function NoteEditor({ note, sessionId, onClose, onSave, saving, error }) {
   const [title, setTitle] = useState(note?.title || '');
   const [content, setContent] = useState(note?.content || '');
   const [tags, setTags] = useState(note?.tags?.join(', ') || '');
   const [isPinned, setIsPinned] = useState(note?.isPinned || false);
+  const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    dialog.querySelector('#note-title')?.focus();
+
+    function trapFocus(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+
+      const focusable = [...dialog.querySelectorAll(focusableSelector)];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first) {
+        event.preventDefault();
+        dialog.focus();
+      } else if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', trapFocus);
+    return () => document.removeEventListener('keydown', trapFocus);
+  }, []);
 
   function handleSubmit(event) {
     event.preventDefault();
@@ -43,14 +79,14 @@ function NoteEditor({ note, onClose, onSave, saving, error }) {
       content: content.trim(),
       tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
       isPinned,
-    });
+    }, sessionId);
   }
 
   return (
     <div className="dialog-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section className="editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
+      <section className="editor" ref={dialogRef} role="dialog" aria-modal="true" aria-label={note ? 'Edit note' : 'Create note'} tabIndex="-1">
         <div className="editor-topline">
           <div className="editor-label"><span className="status-dot" /> PRIVATE NOTE</div>
           <button className="icon-button" type="button" onClick={onClose} aria-label="Close editor">
@@ -174,20 +210,42 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [editorNote, setEditorNote] = useState(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editorSessionId, setEditorSessionId] = useState(0);
   const [query, setQuery] = useState('');
   const [activeView, setActiveView] = useState('all');
   const [activeTag, setActiveTag] = useState('');
+  const editorSessionRef = useRef(0);
+  const editorTriggerRef = useRef(null);
+  const appShellRef = useRef(null);
+  const mutationVersionRef = useRef(0);
+  const loadRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    if (appShellRef.current) appShellRef.current.inert = editorOpen;
+    if (!editorOpen) {
+      const trigger = editorTriggerRef.current;
+      if (trigger?.isConnected) trigger.focus();
+      editorTriggerRef.current = null;
+    }
+    return undefined;
+  }, [editorOpen]);
 
   async function loadNotes() {
+    const requestId = ++loadRequestIdRef.current;
+    const mutationVersion = mutationVersionRef.current;
     setLoading(true);
     setPageError('');
     try {
       const data = await notesApi.list();
-      setNotes(data.notes);
+      if (requestId === loadRequestIdRef.current && mutationVersion === mutationVersionRef.current) {
+        setNotes(data.notes);
+      }
     } catch (error) {
-      setPageError(error.message);
+      if (requestId === loadRequestIdRef.current && mutationVersion === mutationVersionRef.current) {
+        setPageError(error.message);
+      }
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestIdRef.current) setLoading(false);
     }
   }
 
@@ -210,40 +268,58 @@ export default function App() {
     });
   }, [activeTag, activeView, notes, query]);
 
-  function openCreate() {
-    setEditorNote(null);
+  function openEditor(note) {
+    editorTriggerRef.current = document.activeElement;
+    const sessionId = ++editorSessionRef.current;
+    setEditorSessionId(sessionId);
+    setEditorNote(note);
     setEditorError('');
+    setSaving(false);
     setEditorOpen(true);
+  }
+
+  function openCreate() {
+    openEditor(null);
   }
 
   function openEdit(note) {
-    setEditorNote(note);
-    setEditorError('');
-    setEditorOpen(true);
+    openEditor(note);
   }
 
-  async function saveNote(noteData) {
+  function closeEditor(sessionId) {
+    if (sessionId !== undefined && sessionId !== editorSessionRef.current) return;
+    editorSessionRef.current += 1;
+    setEditorOpen(false);
+    setEditorError('');
+    setSaving(false);
+  }
+
+  async function saveNote(noteData, sessionId) {
+    if (sessionId !== editorSessionRef.current) return;
+    const noteBeingEdited = editorNote;
+    mutationVersionRef.current += 1;
     setSaving(true);
     setEditorError('');
     try {
-      const data = editorNote
-        ? await notesApi.update(editorNote._id, noteData)
+      const data = noteBeingEdited
+        ? await notesApi.update(noteBeingEdited._id, noteData)
         : await notesApi.create(noteData);
       setNotes((current) => {
-        const next = editorNote
+        const next = noteBeingEdited
           ? current.map((note) => note._id === data.note._id ? data.note : note)
           : [data.note, ...current];
         return next.sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || new Date(b.updatedAt) - new Date(a.updatedAt));
       });
-      setEditorOpen(false);
+      if (sessionId === editorSessionRef.current) closeEditor(sessionId);
     } catch (error) {
-      setEditorError(error.message);
+      if (sessionId === editorSessionRef.current) setEditorError(error.message);
     } finally {
-      setSaving(false);
+      if (sessionId === editorSessionRef.current) setSaving(false);
     }
   }
 
   async function togglePin(note) {
+    mutationVersionRef.current += 1;
     try {
       const data = await notesApi.update(note._id, { isPinned: !note.isPinned });
       setNotes((current) => current.map((item) => item._id === note._id ? data.note : item)
@@ -255,6 +331,7 @@ export default function App() {
 
   async function deleteNote(note) {
     if (!window.confirm(`Delete “${note.title}”? This cannot be undone.`)) return;
+    mutationVersionRef.current += 1;
     try {
       await notesApi.remove(note._id);
       setNotes((current) => current.filter((item) => item._id !== note._id));
@@ -268,8 +345,14 @@ export default function App() {
     setActiveTag('');
   }
 
+  function chooseTag(tag) {
+    setActiveView('all');
+    setActiveTag(tag);
+  }
+
   return (
-    <div className="app-shell">
+  <>
+    <div className="app-shell" ref={appShellRef} aria-hidden={editorOpen}>
       <aside className="sidebar">
         <a className="brand" href="#" aria-label="Memo home">
           <span className="brand-mark"><span /></span>
@@ -282,10 +365,10 @@ export default function App() {
         </div>
         <div className="sidebar-label">WORKSPACE</div>
         <nav className="main-nav" aria-label="Workspace">
-          <button className={`nav-item${activeView === 'all' && !activeTag ? ' active' : ''}`} onClick={() => chooseView('all')}>
+          <button className={`nav-item${activeView === 'all' && !activeTag ? ' active' : ''}`} onClick={() => chooseView('all')} aria-label="All notes">
             <LayoutGrid size={17} /><span>All notes</span><span className="nav-count">{notes.length}</span>
           </button>
-          <button className={`nav-item${activeView === 'pinned' ? ' active' : ''}`} onClick={() => chooseView('pinned')}>
+          <button className={`nav-item${activeView === 'pinned' ? ' active' : ''}`} onClick={() => chooseView('pinned')} aria-label="Pinned">
             <Pin size={17} /><span>Pinned</span><span className="nav-count">{notes.filter((note) => note.isPinned).length}</span>
           </button>
         </nav>
@@ -298,7 +381,7 @@ export default function App() {
             <button
               key={tag}
               className={`tag-nav-item${activeTag === tag ? ' active' : ''}`}
-              onClick={() => { setActiveView('all'); setActiveTag(activeTag === tag ? '' : tag); }}
+              onClick={() => chooseTag(activeTag === tag ? '' : tag)}
             >
               <span className="tag-color" /><span>{tag}</span>
             </button>
@@ -352,7 +435,13 @@ export default function App() {
 
           <div className="section-heading">
             <div><h2>{query ? 'Search results' : activeView === 'pinned' ? 'Your pinned notes' : 'Recent notes'}</h2><span className="result-count">{visibleNotes.length}</span></div>
-            <button className="sort-button" type="button" disabled><span>Recently updated</span><ChevronDown size={15} /></button>
+            <div className="section-tools">
+              <select className="mobile-tag-filter" aria-label="Filter notes by tag" value={activeTag} onChange={(event) => chooseTag(event.target.value)}>
+                <option value="">All tags</option>
+                {allTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+              </select>
+              <button className="sort-button" type="button" disabled><span>Recently updated</span><ChevronDown size={15} /></button>
+            </div>
           </div>
 
           {pageError && (
@@ -387,17 +476,19 @@ export default function App() {
           </footer>
         </div>
       </main>
-
-      {editorOpen && (
-        <NoteEditor
-          key={editorNote?._id || 'new-note'}
-          note={editorNote}
-          onClose={() => setEditorOpen(false)}
-          onSave={saveNote}
-          saving={saving}
-          error={editorError}
-        />
-      )}
     </div>
+
+    {editorOpen && (
+      <NoteEditor
+        key={editorSessionId}
+        note={editorNote}
+        sessionId={editorSessionId}
+        onClose={() => closeEditor(editorSessionId)}
+        onSave={saveNote}
+        saving={saving}
+        error={editorError}
+      />
+    )}
+  </>
   );
 }

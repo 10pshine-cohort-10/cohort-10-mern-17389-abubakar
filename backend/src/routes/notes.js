@@ -5,8 +5,12 @@ import Note from '../models/Note.js';
 const router = Router();
 
 function asyncHandler(handler) {
-  return (req, res, next) => {
-    Promise.resolve(handler(req, res, next)).catch(next);
+  return async (req, res, next) => {
+    try {
+      await handler(req, res, next);
+    } catch (error) {
+      next(error);
+    }
   };
 }
 

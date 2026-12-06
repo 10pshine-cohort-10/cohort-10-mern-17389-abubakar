@@ -102,6 +102,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 .summary-divider { width: 1px; height: 28px; margin: 0 3px; background: #313832; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #252b27; padding-bottom: 12px; margin-bottom: 17px; }
 .section-heading > div { display: flex; align-items: center; gap: 9px; }
+.section-tools { display: flex; align-items: center; gap: 10px; }
+.mobile-tag-filter { display: none; }
 .section-heading h2 { margin: 0; color: #dce1dc; font: 600 14px 'Manrope', sans-serif; letter-spacing: -.2px; }
 .result-count { display: inline-grid; place-items: center; min-width: 19px; height: 19px; border-radius: 6px; padding: 0 5px; color: #9ca69e; background: #202522; font-size: 9px; }
 .sort-button { display: flex; align-items: center; gap: 7px; border: 0; color: #8e9991; background: transparent; font-size: 10px; cursor: default; }
@@ -188,6 +190,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   .main-nav { width: 100%; margin-top: 0; }
   .nav-item { justify-content: center; width: 44px; height: 42px; padding: 0; }
   .nav-item > svg { width: 18px; height: 18px; }
+  .mobile-tag-filter { display: block; max-width: 135px; height: 32px; border: 1px solid #303832; border-radius: 6px; padding: 0 8px; color: #cbd2ca; background: #171b19; font-size: 10px; }
+  .mobile-tag-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sort-button { display: none; }
   .topbar { height: 64px; padding: 0 16px; }
   .topbar-actions { gap: 8px; }
   .breadcrumb { gap: 6px; font-size: 10px; }

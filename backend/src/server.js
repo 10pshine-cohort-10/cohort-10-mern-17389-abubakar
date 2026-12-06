@@ -10,8 +10,8 @@ async function startServer() {
   }
 
   await mongoose.connect(process.env.MONGODB_URI);
-  app.listen(port, () => {
-    console.log(`Notes API listening on http://localhost:${port}`);
+  app.listen(port, '127.0.0.1', () => {
+    console.log(`Notes API listening on http://127.0.0.1:${port}`);
   });
 }
 
