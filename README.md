@@ -1,7 +1,7 @@
 Cohort 10 — MERN (NodeJS+ReactJS) assignment for Abubakar Bin Hassan
 # Notes App
 
-A dark-themed notes dashboard with signup, login, and per-user create, edit, delete, pin, tag, and search. React frontend (`frontend/`) and Express/MongoDB API (`backend/`).
+A dark-themed notes dashboard with signup, login, and per-user create, edit, delete, pin, tag, and search. Note content supports rich-text formatting (bold, italic, underline, headings, lists, links, and alignment) and is sanitized by the API before storage. React frontend (`frontend/`) and Express/MongoDB API (`backend/`).
 
 ## Requirements
 
@@ -38,4 +38,4 @@ Sign up from the landing page to create an account. Notes are private to the acc
 
 Notes created before authentication was added have no owner and are intentionally excluded from account queries.
 
-Run `npm test` from `backend/` for the API authentication and ownership tests, and from `frontend/` for form validation tests. Run `npm run check` from `backend/` to validate backend JavaScript.
+Run `npm test` from `backend/` for the API authentication, ownership, and rich-content sanitization tests, and from `frontend/` for form validation and note-content tests. Run `npm run check` from `backend/` to validate backend JavaScript.

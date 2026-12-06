@@ -2,6 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import asyncHandler from '../middleware/asyncHandler.js';
 import Note from '../models/Note.js';
+import { MAX_NOTE_CONTENT_LENGTH, sanitizeNoteContent } from '../utils/noteContent.js';
 
 const router = Router();
 
@@ -37,7 +38,7 @@ function noteInput(body, { partial = false } = {}) {
   }
 
   const input = {};
-  const allowedFields = ['title', 'content', 'tags', 'isPinned'];
+  const allowedFields = ['title', 'content', 'contentFormat', 'tags', 'isPinned'];
 
   for (const field of Object.keys(body)) {
     if (!allowedFields.includes(field)) {
@@ -56,15 +57,38 @@ function noteInput(body, { partial = false } = {}) {
     input.title = body.title.trim();
   }
 
+  if (Object.hasOwn(body, 'contentFormat') && !Object.hasOwn(body, 'content')) {
+    const error = new Error('Content format can only be set with content');
+    error.status = 400;
+    throw error;
+  }
+
   if (Object.hasOwn(body, 'content')) {
     if (typeof body.content !== 'string') {
       const error = new Error('Content must be a string');
       error.status = 400;
       throw error;
     }
-    input.content = body.content.trim();
+    const contentFormat = Object.hasOwn(body, 'contentFormat') ? body.contentFormat : 'plain';
+    if (!['plain', 'html'].includes(contentFormat)) {
+      const error = new Error('Content format must be plain or html');
+      error.status = 400;
+      throw error;
+    }
+
+    if (body.content.length > MAX_NOTE_CONTENT_LENGTH) {
+      const error = new Error(`Content must be ${MAX_NOTE_CONTENT_LENGTH.toLocaleString('en-US')} characters or fewer`);
+      error.status = 400;
+      throw error;
+    }
+
+    input.content = contentFormat === 'html'
+      ? sanitizeNoteContent(body.content)
+      : body.content.trim();
+    input.contentFormat = contentFormat;
   } else if (!partial) {
     input.content = '';
+    input.contentFormat = 'plain';
   }
 
   if (Object.hasOwn(body, 'tags')) {
