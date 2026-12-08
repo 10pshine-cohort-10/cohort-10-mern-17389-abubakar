@@ -16,8 +16,13 @@ const noteSchema = new mongoose.Schema(
     content: {
       type: String,
       trim: true,
-      maxlength: [10000, 'Content must be 10,000 characters or fewer'],
+      maxlength: [100000, 'Content must be 100,000 characters or fewer'],
       default: '',
+    },
+    contentFormat: {
+      type: String,
+      enum: ['plain', 'html'],
+      default: 'plain',
     },
     tags: {
       type: [String],

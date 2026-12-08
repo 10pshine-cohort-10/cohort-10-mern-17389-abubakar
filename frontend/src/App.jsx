@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -24,6 +24,9 @@ import { notesApi } from './api.js';
 import AuthPage from './AuthPage.jsx';
 import { AuthProvider, useAuth } from './AuthContext.jsx';
 import { createNoteWriteQueue } from './noteWriteQueue.js';
+import { plainTextToHtml, richTextToPlainText } from './noteContent.js';
+
+const RichTextEditor = lazy(() => import('./RichTextEditor.jsx'));
 
 const dateFormatter = new Intl.DateTimeFormat('en', {
   month: 'short',
@@ -37,7 +40,9 @@ function formatDate(date) {
 
 function NoteEditor({ note, sessionId, onClose, onSave, saving, error }) {
   const [title, setTitle] = useState(note?.title || '');
-  const [content, setContent] = useState(note?.content || '');
+  const contentRef = useRef(note?.contentFormat === 'html'
+    ? note.content
+    : plainTextToHtml(note?.content || ''));
   const [tags, setTags] = useState(note?.tags?.join(', ') || '');
   const [isPinned, setIsPinned] = useState(note?.isPinned || false);
   const dialogRef = useRef(null);
@@ -46,7 +51,7 @@ function NoteEditor({ note, sessionId, onClose, onSave, saving, error }) {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
     dialog.querySelector('#note-title')?.focus();
 
     function trapFocus(event) {
@@ -81,7 +86,8 @@ function NoteEditor({ note, sessionId, onClose, onSave, saving, error }) {
     event.preventDefault();
     onSave({
       title: title.trim(),
-      content: content.trim(),
+      content: contentRef.current,
+      contentFormat: 'html',
       tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
       isPinned,
     }, sessionId);
@@ -110,16 +116,14 @@ function NoteEditor({ note, sessionId, onClose, onSave, saving, error }) {
             required
             autoFocus
           />
-          <label className="sr-only" htmlFor="note-content">Note content</label>
-          <textarea
-            id="note-content"
-            className="content-input"
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-            placeholder="Start writing…"
-            maxLength={10000}
-            rows={9}
-          />
+          <span id="note-content-label" className="sr-only">Note content</span>
+          <Suspense fallback={<div className="rich-text-loading" role="status">Loading editor…</div>}>
+            <RichTextEditor
+              initialContent={contentRef.current}
+              onChange={(value) => { contentRef.current = value; }}
+              disabled={saving}
+            />
+          </Suspense>
           <label className="field-label" htmlFor="note-tags">TAGS <span>Separate with commas</span></label>
           <div className="tag-input-wrap">
             <Tag size={15} />
@@ -155,7 +159,10 @@ function NoteEditor({ note, sessionId, onClose, onSave, saving, error }) {
 }
 
 function NoteCard({ note, onEdit, onDelete, onPin }) {
-  const excerpt = note.content?.trim() || 'Nothing here yet. Add a few words to remember this note.';
+  const noteText = note.contentFormat === 'html'
+    ? richTextToPlainText(note.content || '')
+    : note.content?.trim();
+  const excerpt = noteText || 'Nothing here yet. Add a few words to remember this note.';
   return (
     <article className={`note-card${note.isPinned ? ' is-pinned' : ''}`}>
       <div className="note-card-top">
@@ -244,6 +251,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   const [notes, setNotes] = useState([]);
   const notesRef = useRef([]);
   const [loading, setLoading] = useState(true);
+  const [notesLoaded, setNotesLoaded] = useState(false);
   const [pageError, setPageError] = useState('');
   const [editorError, setEditorError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -310,6 +318,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
       const data = await notesApi.list();
       if (requestId === loadRequestIdRef.current && mutationVersion === mutationVersionRef.current) {
         updateNotes(data.notes);
+        setNotesLoaded(true);
       }
     } catch (error) {
       if (requestId === loadRequestIdRef.current && mutationVersion === mutationVersionRef.current) {
@@ -334,7 +343,10 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
     return notes.filter((note) => {
       const matchesView = activeView !== 'pinned' || note.isPinned;
       const matchesTag = !activeTag || note.tags?.includes(activeTag);
-      const searchable = `${note.title} ${note.content} ${(note.tags || []).join(' ')}`.toLowerCase();
+      const noteContent = note.contentFormat === 'html'
+        ? richTextToPlainText(note.content || '')
+        : note.content;
+      const searchable = `${note.title} ${noteContent} ${(note.tags || []).join(' ')}`.toLowerCase();
       return matchesView && matchesTag && (!normalizedQuery || searchable.includes(normalizedQuery));
     });
   }, [activeTag, activeView, notes, query]);
@@ -350,6 +362,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   }
 
   function openCreate() {
+    if (!notesLoaded) return;
     openEditor(null);
   }
 
@@ -497,7 +510,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
             <button className="button button-quiet logout-button" type="button" onClick={handleLogout} aria-label="Log out">
               <LogOut size={15} /><span>Log out</span>
             </button>
-            <button className="button button-primary new-note-button" onClick={openCreate}><Plus size={16} /> New note</button>
+            <button className="button button-primary new-note-button" onClick={openCreate} disabled={!notesLoaded}><Plus size={16} /> New note</button>
           </div>
         </header>
 
