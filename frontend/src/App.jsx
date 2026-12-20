@@ -18,6 +18,7 @@ import {
   StickyNote,
   Tag,
   Trash2,
+  UserRound,
   X,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -26,6 +27,7 @@ import { notesApi } from './api.js';
 import AuthPage from './AuthPage.jsx';
 import { AuthProvider, useAuth } from './AuthContext.jsx';
 import ErrorMessage from './ErrorMessage.jsx';
+import ProfilePage from './ProfilePage.jsx';
 import { createNoteWriteQueue } from './noteWriteQueue.js';
 import { plainTextToHtml, richTextToPlainText } from './noteContent.js';
 
@@ -218,7 +220,16 @@ function EmptyState({ query, onCreate }) {
 }
 
 function AuthenticationGate() {
-  const { user, status, error, retry, logout, notice, clearNotice } = useAuth();
+  const {
+    user,
+    status,
+    error,
+    retry,
+    logout,
+    notice,
+    clearNotice,
+    updateAuthenticatedUser,
+  } = useAuth();
 
   if (status === 'loading') {
     return <main className="auth-screen"><p className="auth-loading" role="status">Checking your session…</p></main>;
@@ -243,13 +254,14 @@ function AuthenticationGate() {
     <NotesDashboard
       user={user}
       onLogout={logout}
+      onProfileUpdated={updateAuthenticatedUser}
       authNotice={notice}
       clearAuthNotice={clearNotice}
     />
   );
 }
 
-function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
+function NotesDashboard({ user, onLogout, onProfileUpdated, authNotice, clearAuthNotice }) {
   const [notes, setNotes] = useState([]);
   const notesRef = useRef([]);
   const [loading, setLoading] = useState(true);
@@ -487,6 +499,9 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
           <button className={`nav-item${activeSection === 'activity' ? ' active' : ''}`} onClick={() => setActiveSection('activity')} aria-label="Activity">
             <ActivityIcon size={17} /><span>Activity</span>
           </button>
+          <button className={`nav-item${activeSection === 'profile' ? ' active' : ''}`} onClick={() => setActiveSection('profile')} aria-label="Profile">
+            <UserRound size={17} /><span>Profile</span>
+          </button>
         </nav>
         <div className="sidebar-section-heading">
           <span className="sidebar-label">YOUR TAGS</span>
@@ -512,7 +527,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
           </div>
           <div className="profile-row">
             <div className="profile-avatar">{user.email.charAt(0).toUpperCase()}</div>
-            <div className="profile-copy"><strong>{user.email}</strong><span>Personal account</span></div>
+            <div className="profile-copy"><strong>{user.name || user.email}</strong><span>{user.email}</span></div>
             <MoreHorizontal size={18} />
           </div>
         </div>
@@ -520,7 +535,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
 
       <main className="main-content">
         <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeSection === 'activity' ? 'Activity' : activeTag || (activeView === 'pinned' ? 'Pinned notes' : 'All notes')}</strong></div>
+          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeSection === 'activity' ? 'Activity' : activeSection === 'profile' ? 'Profile' : activeTag || (activeView === 'pinned' ? 'Pinned notes' : 'All notes')}</strong></div>
           <div className="topbar-actions">
             {activeSection === 'notes' && (
               <div className="search-box">
@@ -539,7 +554,9 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
         </header>
 
         <div className="content-wrap">
-          {activeSection === 'activity' ? <ActivityPage /> : (
+          {activeSection === 'activity' ? <ActivityPage /> : activeSection === 'profile' ? (
+            <ProfilePage user={user} onProfileUpdated={onProfileUpdated} />
+          ) : (
             <>
               {(authNotice || actionNotice) && (
                 <div className="success-banner" role="status">

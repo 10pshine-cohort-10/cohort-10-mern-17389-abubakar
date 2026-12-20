@@ -13,7 +13,7 @@ async function findAuthenticatedUser(req) {
       return null;
     }
 
-    return await User.findById(payload.sub).select('_id email');
+    return await User.findById(payload.sub).select('_id email name createdAt updatedAt');
   } catch (error) {
     if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError' || error.name === 'NotBeforeError') {
       return null;

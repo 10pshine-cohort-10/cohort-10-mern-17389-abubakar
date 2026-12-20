@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ApiError, request } from '../src/api.js';
+import { ApiError, profileApi, request } from '../src/api.js';
 
 function stubFetch(t, implementation) {
   const original = globalThis.fetch;
@@ -111,4 +111,26 @@ test('protected 401 responses dispatch only one expired-session event', async (t
   await assert.rejects(request('/notes'), { status: 401 });
   await assert.rejects(request('/activity'), { status: 401 });
   assert.deepEqual(events, ['auth:expired']);
+});
+
+test('profile updates use the authenticated profile API without sending extra fields', async (t) => {
+  let requestDetails;
+  stubFetch(t, async (url, options) => {
+    requestDetails = { url, options };
+    return jsonResponse(200, {
+      profile: {
+        id: 'user-123',
+        name: 'Amina Example',
+        email: 'person@example.com',
+        createdAt: '2025-03-10T12:00:00.000Z',
+      },
+    });
+  });
+
+  const result = await profileApi.update({ name: 'Amina Example' });
+  assert.equal(requestDetails.url.endsWith('/profile'), true);
+  assert.equal(requestDetails.options.method, 'PATCH');
+  assert.deepEqual(JSON.parse(requestDetails.options.body), { name: 'Amina Example' });
+  assert.equal(requestDetails.options.credentials, 'include');
+  assert.equal(result.profile.name, 'Amina Example');
 });

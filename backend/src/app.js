@@ -4,6 +4,7 @@ import express from 'express';
 import activityRouter from './routes/activity.js';
 import authRouter from './routes/auth.js';
 import notesRouter from './routes/notes.js';
+import profileRouter from './routes/profile.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import requireAuth from './middleware/requireAuth.js';
 import requestLogger from './middleware/requestLogger.js';
@@ -31,6 +32,7 @@ export function createApp({ loggerInstance = logger } = {}) {
   app.use('/api/auth', authRouter);
   app.use('/api/notes', requireAuth, notesRouter);
   app.use('/api/activity', requireAuth, activityRouter);
+  app.use('/api/profile', requireAuth, profileRouter);
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(loggerInstance));

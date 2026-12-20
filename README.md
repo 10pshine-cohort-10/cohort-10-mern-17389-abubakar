@@ -42,8 +42,12 @@ Sign up from the landing page to create an account. Notes are private to the acc
 
 Notes created before authentication was added have no owner and are intentionally excluded from account queries.
 
+## User profile
+
+The authenticated **Profile** section shows the account name, email, and creation date. `GET /api/profile` retrieves the current user's profile; `PATCH /api/profile` accepts only `{ "name": "..." }`. Email and account identifiers are not editable. Password changes use `PATCH /api/profile/password` with `currentPassword` and `newPassword`; the current password must be verified, and the new password must be at least 8 characters and no more than 72 UTF-8 bytes. Profile responses never include password hashes.
+
 ## Activity history
 
 The **Activity** section in the dashboard shows persistent sign-up, sign-in, sign-out, and note create/update/delete/pin/tag events. The authenticated endpoint is `GET /api/activity?page=1&limit=20&category=all`; `category` accepts `all`, `auth`, or `notes`, `limit` is capped at 50, and responses include pagination metadata. Activity queries always use the authenticated account ID; clients cannot choose another user. Each entry contains only a fixed action description, event type, timestamp, and optional resource ID—not note titles, tags, contents, passwords, or tokens.
 
-Run `npm test` from `backend/` for authentication, note ownership and sanitization, activity authorization/pagination, error responses, event recording, and logging/redaction tests. Run `npm run check` from `backend/` to validate backend JavaScript. Run `npm test` and `npm run build` from `frontend/` to test API error handling, recovery UI, and build the client.
+Run `npm test` from `backend/` for authentication, profile and password management, note ownership and sanitization, activity authorization/pagination, error responses, event recording, and logging/redaction tests. Run `npm run check` from `backend/` to validate backend JavaScript. Run `npm test` and `npm run build` from `frontend/` to test API error handling, profile/password validation, recovery UI, and build the client.
