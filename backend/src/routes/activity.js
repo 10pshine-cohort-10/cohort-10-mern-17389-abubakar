@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import asyncHandler from '../middleware/asyncHandler.js';
+import AppError from '../utils/AppError.js';
 import Activity from '../models/Activity.js';
 
 const router = Router();
@@ -14,16 +15,12 @@ const maximumPageSize = 50;
 function parseInteger(value, name, maximum) {
   if (value === undefined) return null;
   if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) {
-    const error = new Error(`${name} must be a positive integer`);
-    error.status = 400;
-    throw error;
+    throw new AppError(`${name} must be a positive integer`, { statusCode: 400, code: 'INVALID_INPUT' });
   }
 
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed > maximum) {
-    const error = new Error(`${name} must not exceed ${maximum}`);
-    error.status = 400;
-    throw error;
+    throw new AppError(`${name} must not exceed ${maximum}`, { statusCode: 400, code: 'INVALID_INPUT' });
   }
   return parsed;
 }
@@ -33,7 +30,7 @@ router.get(
   asyncHandler(async (req, res) => {
     for (const field of Object.keys(req.query)) {
       if (!allowedQueryFields.has(field)) {
-        return res.status(400).json({ message: 'Unsupported activity filter' });
+        throw new AppError('Unsupported activity filter', { statusCode: 400, code: 'INVALID_INPUT' });
       }
     }
 
@@ -41,7 +38,7 @@ router.get(
     const limit = parseInteger(req.query.limit, 'limit', maximumPageSize) || 20;
     const category = req.query.category ?? 'all';
     if (typeof category !== 'string' || !['all', ...Object.keys(categoryTypes)].includes(category)) {
-      return res.status(400).json({ message: 'Category must be all, auth, or notes' });
+      throw new AppError('Category must be all, auth, or notes', { statusCode: 400, code: 'INVALID_INPUT' });
     }
 
     const filter = { userId: req.user._id };
@@ -70,12 +67,5 @@ router.get(
     });
   }),
 );
-
-router.use((error, _req, res, next) => {
-  if (error.status === 400) {
-    return res.status(400).json({ message: error.message });
-  }
-  return next(error);
-});
 
 export default router;

@@ -109,7 +109,10 @@ test('signup rejects duplicate email addresses', async (t) => {
     body: { email: 'person@example.com', password: 'password123' },
   });
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { message: 'An account with this email already exists' });
+  const payload = await response.json();
+  assert.equal(payload.error.code, 'DUPLICATE_RECORD');
+  assert.equal(payload.error.message, 'An account with this email already exists');
+  assert.equal(payload.error.requestId, response.headers.get('x-request-id'));
 });
 
 test('login rejects invalid credentials and issues a cookie for valid credentials', async (t) => {
