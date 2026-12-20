@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity as ActivityIcon,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -17,12 +18,16 @@ import {
   StickyNote,
   Tag,
   Trash2,
+  UserRound,
   X,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import ActivityPage from './ActivityPage.jsx';
 import { notesApi } from './api.js';
 import AuthPage from './AuthPage.jsx';
 import { AuthProvider, useAuth } from './AuthContext.jsx';
+import ErrorMessage from './ErrorMessage.jsx';
+import ProfilePage from './ProfilePage.jsx';
 import { createNoteWriteQueue } from './noteWriteQueue.js';
 import { plainTextToHtml, richTextToPlainText } from './noteContent.js';
 
@@ -215,7 +220,16 @@ function EmptyState({ query, onCreate }) {
 }
 
 function AuthenticationGate() {
-  const { user, status, error, retry, logout, notice, clearNotice } = useAuth();
+  const {
+    user,
+    status,
+    error,
+    retry,
+    logout,
+    notice,
+    clearNotice,
+    updateAuthenticatedUser,
+  } = useAuth();
 
   if (status === 'loading') {
     return <main className="auth-screen"><p className="auth-loading" role="status">Checking your session…</p></main>;
@@ -226,8 +240,7 @@ function AuthenticationGate() {
       <main className="auth-screen">
         <section className="auth-panel">
           <h1>Could not connect</h1>
-          <p className="auth-error" role="alert">{error}</p>
-          <button className="button button-primary auth-submit" type="button" onClick={retry}>Try again</button>
+          <ErrorMessage message={error} className="auth-error" onRetry={retry} />
         </section>
       </main>
     );
@@ -241,18 +254,20 @@ function AuthenticationGate() {
     <NotesDashboard
       user={user}
       onLogout={logout}
+      onProfileUpdated={updateAuthenticatedUser}
       authNotice={notice}
       clearAuthNotice={clearNotice}
     />
   );
 }
 
-function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
+function NotesDashboard({ user, onLogout, onProfileUpdated, authNotice, clearAuthNotice }) {
   const [notes, setNotes] = useState([]);
   const notesRef = useRef([]);
   const [loading, setLoading] = useState(true);
   const [notesLoaded, setNotesLoaded] = useState(false);
   const [pageError, setPageError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
   const [editorError, setEditorError] = useState('');
   const [saving, setSaving] = useState(false);
   const [editorNote, setEditorNote] = useState(null);
@@ -260,6 +275,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   const [editorSessionId, setEditorSessionId] = useState(0);
   const [query, setQuery] = useState('');
   const [activeView, setActiveView] = useState('all');
+  const [activeSection, setActiveSection] = useState('notes');
   const [activeTag, setActiveTag] = useState('');
   const editorSessionRef = useRef(0);
   const editorTriggerRef = useRef(null);
@@ -383,6 +399,9 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
     const noteBeingEdited = editorNote;
     mutationVersionRef.current += 1;
     setSaving(true);
+    setPageError('');
+    setActionNotice('');
+    clearAuthNotice();
     setEditorError('');
     try {
       const data = noteBeingEdited
@@ -391,6 +410,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
       if (!noteBeingEdited) {
         updateNotes((current) => sortNotes([data.note, ...current]));
       }
+      setActionNotice(noteBeingEdited ? 'Note saved successfully.' : 'Note created successfully.');
       if (sessionId === editorSessionRef.current) closeEditor(sessionId);
     } catch (error) {
       if (sessionId === editorSessionRef.current) setEditorError(error.message);
@@ -402,10 +422,14 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
 
   async function togglePin(note) {
     mutationVersionRef.current += 1;
+    setPageError('');
+    setActionNotice('');
+    clearAuthNotice();
     try {
-      await updateNote(note._id, (currentNote) => (
+      const updatedNote = await updateNote(note._id, (currentNote) => (
         currentNote ? { isPinned: !currentNote.isPinned } : null
       ));
+      if (updatedNote) setActionNotice(updatedNote.isPinned ? 'Note pinned.' : 'Note unpinned.');
     } catch (error) {
       setPageError(error.message);
     } finally {
@@ -416,11 +440,15 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
   async function deleteNote(note) {
     if (!window.confirm(`Delete “${note.title}”? This cannot be undone.`)) return;
     mutationVersionRef.current += 1;
+    setPageError('');
+    setActionNotice('');
+    clearAuthNotice();
     try {
       await noteWriteQueueRef.current(note._id, async () => {
         await notesApi.remove(note._id);
         updateNotes((current) => current.filter((item) => item._id !== note._id));
       });
+      setActionNotice('Note deleted successfully.');
     } catch (error) {
       setPageError(error.message);
     } finally {
@@ -440,6 +468,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
 
   async function handleLogout() {
     setPageError('');
+    setActionNotice('');
     try {
       await onLogout();
     } catch (error) {
@@ -461,11 +490,17 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
         </div>
         <div className="sidebar-label">WORKSPACE</div>
         <nav className="main-nav" aria-label="Workspace">
-          <button className={`nav-item${activeView === 'all' && !activeTag ? ' active' : ''}`} onClick={() => chooseView('all')} aria-label="All notes">
+          <button className={`nav-item${activeSection === 'notes' && activeView === 'all' && !activeTag ? ' active' : ''}`} onClick={() => { setActiveSection('notes'); chooseView('all'); }} aria-label="All notes">
             <LayoutGrid size={17} /><span>All notes</span><span className="nav-count">{notes.length}</span>
           </button>
-          <button className={`nav-item${activeView === 'pinned' ? ' active' : ''}`} onClick={() => chooseView('pinned')} aria-label="Pinned">
+          <button className={`nav-item${activeSection === 'notes' && activeView === 'pinned' ? ' active' : ''}`} onClick={() => { setActiveSection('notes'); chooseView('pinned'); }} aria-label="Pinned">
             <Pin size={17} /><span>Pinned</span><span className="nav-count">{notes.filter((note) => note.isPinned).length}</span>
+          </button>
+          <button className={`nav-item${activeSection === 'activity' ? ' active' : ''}`} onClick={() => setActiveSection('activity')} aria-label="Activity">
+            <ActivityIcon size={17} /><span>Activity</span>
+          </button>
+          <button className={`nav-item${activeSection === 'profile' ? ' active' : ''}`} onClick={() => setActiveSection('profile')} aria-label="Profile">
+            <UserRound size={17} /><span>Profile</span>
           </button>
         </nav>
         <div className="sidebar-section-heading">
@@ -492,7 +527,7 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
           </div>
           <div className="profile-row">
             <div className="profile-avatar">{user.email.charAt(0).toUpperCase()}</div>
-            <div className="profile-copy"><strong>{user.email}</strong><span>Personal account</span></div>
+            <div className="profile-copy"><strong>{user.name || user.email}</strong><span>{user.email}</span></div>
             <MoreHorizontal size={18} />
           </div>
         </div>
@@ -500,87 +535,100 @@ function NotesDashboard({ user, onLogout, authNotice, clearAuthNotice }) {
 
       <main className="main-content">
         <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeTag || (activeView === 'pinned' ? 'Pinned notes' : 'All notes')}</strong></div>
+          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeSection === 'activity' ? 'Activity' : activeSection === 'profile' ? 'Profile' : activeTag || (activeView === 'pinned' ? 'Pinned notes' : 'All notes')}</strong></div>
           <div className="topbar-actions">
-            <div className="search-box">
-              <Search size={16} />
-              <input aria-label="Search notes" placeholder="Search anything..." value={query} onChange={(event) => setQuery(event.target.value)} />
-              <kbd>⌘ K</kbd>
-            </div>
+            {activeSection === 'notes' && (
+              <div className="search-box">
+                <Search size={16} />
+                <input aria-label="Search notes" placeholder="Search anything..." value={query} onChange={(event) => setQuery(event.target.value)} />
+                <kbd>⌘ K</kbd>
+              </div>
+            )}
             <button className="button button-quiet logout-button" type="button" onClick={handleLogout} aria-label="Log out">
               <LogOut size={15} /><span>Log out</span>
             </button>
-            <button className="button button-primary new-note-button" onClick={openCreate} disabled={!notesLoaded}><Plus size={16} /> New note</button>
+            {activeSection === 'notes' && (
+              <button className="button button-primary new-note-button" onClick={openCreate} disabled={!notesLoaded}><Plus size={16} /> New note</button>
+            )}
           </div>
         </header>
 
         <div className="content-wrap">
-          {authNotice && (
-            <div className="success-banner" role="status">
-              <span>{authNotice}</span>
-              <button className="icon-button" type="button" onClick={clearAuthNotice} aria-label="Dismiss message">
-                <X size={15} />
-              </button>
-            </div>
-          )}
-          <section className="welcome-row">
-            <div>
-              <div className="eyebrow"><Sparkles size={13} /> YOUR PERSONAL SPACE</div>
-              <h1>{activeTag ? `#${activeTag}` : activeView === 'pinned' ? 'Pinned notes' : 'Your ideas, organized.'}</h1>
-              <p className="welcome-copy">
-                {activeView === 'pinned' ? 'The thoughts you want to keep close.' : 'A quiet place for everything on your mind.'}
-                <span className="welcome-date"> Today is {dateFormatter.format(new Date())}.</span>
-              </p>
-            </div>
-            <div className="note-summary">
-              <div className="summary-icon"><StickyNote size={17} /></div>
-              <div><strong>{notes.length}</strong><span>{notes.length === 1 ? 'note captured' : 'notes captured'}</span></div>
-              <span className="summary-divider" />
-              <div><strong>{notes.filter((note) => note.isPinned).length}</strong><span>pinned</span></div>
-            </div>
-          </section>
-
-          <div className="section-heading">
-            <div><h2>{query ? 'Search results' : activeView === 'pinned' ? 'Your pinned notes' : 'Recent notes'}</h2><span className="result-count">{visibleNotes.length}</span></div>
-            <div className="section-tools">
-              <select className="mobile-tag-filter" aria-label="Filter notes by tag" value={activeTag} onChange={(event) => chooseTag(event.target.value)}>
-                <option value="">All tags</option>
-                {allTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
-              </select>
-              <button className="sort-button" type="button" disabled><span>Recently updated</span><ChevronDown size={15} /></button>
-            </div>
-          </div>
-
-          {pageError && (
-            <div className="error-banner" role="alert">
-              <span>{pageError}</span>
-              <button className="button button-quiet" type="button" onClick={loadNotes}>Try again</button>
-            </div>
-          )}
-
-          {loading ? (
-            <div className="notes-grid" aria-label="Loading notes">
-              {[1, 2, 3].map((item) => <div className="note-skeleton" key={item}><span /><span /><span /></div>)}
-            </div>
-          ) : visibleNotes.length ? (
-            <div className="notes-grid">
-              <button type="button" className="create-card" onClick={openCreate}>
-                <span className="create-card-icon"><Plus size={20} /></span>
-                <strong>Create a new note</strong>
-                <span>Capture a thought while it's fresh.</span>
-              </button>
-              {visibleNotes.map((note) => (
-                <NoteCard key={note._id} note={note} onEdit={openEdit} onDelete={deleteNote} onPin={togglePin} />
-              ))}
-            </div>
+          {activeSection === 'activity' ? <ActivityPage /> : activeSection === 'profile' ? (
+            <ProfilePage user={user} onProfileUpdated={onProfileUpdated} />
           ) : (
-            <EmptyState query={query || activeTag || activeView === 'pinned' ? 'filtered' : ''} onCreate={openCreate} />
-          )}
+            <>
+              {(authNotice || actionNotice) && (
+                <div className="success-banner" role="status">
+                  <span>{actionNotice || authNotice}</span>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    onClick={() => {
+                      if (actionNotice) setActionNotice('');
+                      else clearAuthNotice();
+                    }}
+                    aria-label="Dismiss message"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
+              <section className="welcome-row">
+                <div>
+                  <div className="eyebrow"><Sparkles size={13} /> YOUR PERSONAL SPACE</div>
+                  <h1>{activeTag ? `#${activeTag}` : activeView === 'pinned' ? 'Pinned notes' : 'Your ideas, organized.'}</h1>
+                  <p className="welcome-copy">
+                    {activeView === 'pinned' ? 'The thoughts you want to keep close.' : 'A quiet place for everything on your mind.'}
+                    <span className="welcome-date"> Today is {dateFormatter.format(new Date())}.</span>
+                  </p>
+                </div>
+                <div className="note-summary">
+                  <div className="summary-icon"><StickyNote size={17} /></div>
+                  <div><strong>{notes.length}</strong><span>{notes.length === 1 ? 'note captured' : 'notes captured'}</span></div>
+                  <span className="summary-divider" />
+                  <div><strong>{notes.filter((note) => note.isPinned).length}</strong><span>pinned</span></div>
+                </div>
+              </section>
 
-          <footer className="content-footer">
-            <span><span className="footer-dot" /> All changes saved</span>
-            <span>Made for clearer thinking <span className="footer-heart">✳</span></span>
-          </footer>
+              <div className="section-heading">
+                <div><h2>{query ? 'Search results' : activeView === 'pinned' ? 'Your pinned notes' : 'Recent notes'}</h2><span className="result-count">{visibleNotes.length}</span></div>
+                <div className="section-tools">
+                  <select className="mobile-tag-filter" aria-label="Filter notes by tag" value={activeTag} onChange={(event) => chooseTag(event.target.value)}>
+                    <option value="">All tags</option>
+                    {allTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+                  </select>
+                  <button className="sort-button" type="button" disabled><span>Recently updated</span><ChevronDown size={15} /></button>
+                </div>
+              </div>
+
+              <ErrorMessage message={pageError} className="error-banner" onRetry={loadNotes} />
+
+              {loading ? (
+                <div className="notes-grid" aria-label="Loading notes">
+                  {[1, 2, 3].map((item) => <div className="note-skeleton" key={item}><span /><span /><span /></div>)}
+                </div>
+              ) : visibleNotes.length ? (
+                <div className="notes-grid">
+                  <button type="button" className="create-card" onClick={openCreate}>
+                    <span className="create-card-icon"><Plus size={20} /></span>
+                    <strong>Create a new note</strong>
+                    <span>Capture a thought while it's fresh.</span>
+                  </button>
+                  {visibleNotes.map((note) => (
+                    <NoteCard key={note._id} note={note} onEdit={openEdit} onDelete={deleteNote} onPin={togglePin} />
+                  ))}
+                </div>
+              ) : (
+                <EmptyState query={query || activeTag || activeView === 'pinned' ? 'filtered' : ''} onCreate={openCreate} />
+              )}
+
+              <footer className="content-footer">
+                <span><span className="footer-dot" /> All changes saved</span>
+                <span>Made for clearer thinking <span className="footer-heart">✳</span></span>
+              </footer>
+            </>
+          )}
         </div>
       </main>
       {editorOpen && createPortal(

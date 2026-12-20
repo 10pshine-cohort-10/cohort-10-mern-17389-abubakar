@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import asyncHandler from '../middleware/asyncHandler.js';
+import { recordActivity } from '../services/activityService.js';
+import AppError from '../utils/AppError.js';
 import Note from '../models/Note.js';
 import { MAX_NOTE_CONTENT_LENGTH, sanitizeNoteContent } from '../utils/noteContent.js';
 
@@ -22,9 +24,7 @@ function parseTags(tags) {
   }
 
   if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string')) {
-    const error = new Error('Tags must be an array of strings');
-    error.status = 400;
-    throw error;
+    throw new AppError('Tags must be an array of strings', { statusCode: 400, code: 'INVALID_INPUT' });
   }
 
   return [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
@@ -32,9 +32,7 @@ function parseTags(tags) {
 
 function noteInput(body, { partial = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    const error = new Error('Request body must be a JSON object');
-    error.status = 400;
-    throw error;
+    throw new AppError('Request body must be a JSON object', { statusCode: 400, code: 'INVALID_INPUT' });
   }
 
   const input = {};
@@ -42,44 +40,35 @@ function noteInput(body, { partial = false } = {}) {
 
   for (const field of Object.keys(body)) {
     if (!allowedFields.includes(field)) {
-      const error = new Error(`Unknown note field: ${field}`);
-      error.status = 400;
-      throw error;
+      throw new AppError(`Unknown note field: ${field}`, { statusCode: 400, code: 'INVALID_INPUT' });
     }
   }
 
   if (!partial || Object.hasOwn(body, 'title')) {
     if (typeof body.title !== 'string' || !body.title.trim()) {
-      const error = new Error('A title is required');
-      error.status = 400;
-      throw error;
+      throw new AppError('A title is required', { statusCode: 400, code: 'INVALID_INPUT' });
     }
     input.title = body.title.trim();
   }
 
   if (Object.hasOwn(body, 'contentFormat') && !Object.hasOwn(body, 'content')) {
-    const error = new Error('Content format can only be set with content');
-    error.status = 400;
-    throw error;
+    throw new AppError('Content format can only be set with content', { statusCode: 400, code: 'INVALID_INPUT' });
   }
 
   if (Object.hasOwn(body, 'content')) {
     if (typeof body.content !== 'string') {
-      const error = new Error('Content must be a string');
-      error.status = 400;
-      throw error;
+      throw new AppError('Content must be a string', { statusCode: 400, code: 'INVALID_INPUT' });
     }
     const contentFormat = Object.hasOwn(body, 'contentFormat') ? body.contentFormat : 'plain';
     if (!['plain', 'html'].includes(contentFormat)) {
-      const error = new Error('Content format must be plain or html');
-      error.status = 400;
-      throw error;
+      throw new AppError('Content format must be plain or html', { statusCode: 400, code: 'INVALID_INPUT' });
     }
 
     if (body.content.length > MAX_NOTE_CONTENT_LENGTH) {
-      const error = new Error(`Content must be ${MAX_NOTE_CONTENT_LENGTH.toLocaleString('en-US')} characters or fewer`);
-      error.status = 400;
-      throw error;
+      throw new AppError(
+        `Content must be ${MAX_NOTE_CONTENT_LENGTH.toLocaleString('en-US')} characters or fewer`,
+        { statusCode: 400, code: 'INVALID_INPUT' },
+      );
     }
 
     input.content = contentFormat === 'html'
@@ -99,9 +88,7 @@ function noteInput(body, { partial = false } = {}) {
 
   if (Object.hasOwn(body, 'isPinned')) {
     if (typeof body.isPinned !== 'boolean') {
-      const error = new Error('isPinned must be a boolean');
-      error.status = 400;
-      throw error;
+      throw new AppError('isPinned must be a boolean', { statusCode: 400, code: 'INVALID_INPUT' });
     }
     input.isPinned = body.isPinned;
   } else if (!partial) {
@@ -126,6 +113,31 @@ router.post(
   '/',
   asyncHandler(async (req, res) => {
     const note = await Note.create({ ...noteInput(req.body), owner: req.user._id });
+    const activities = [
+      recordActivity({
+        userId: req.user._id,
+        type: 'note.created',
+        resourceId: note._id,
+        log: req.log,
+      }),
+    ];
+    if (note.tags.length) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: 'note.tagged',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+    if (note.isPinned) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: 'note.pinned',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+    await Promise.all(activities);
     res.status(201).json({ note: publicNote(note) });
   }),
 );
@@ -134,19 +146,59 @@ router.patch(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!isValidId(req.params.id)) {
-      return res.status(400).json({ message: 'Note ID is invalid' });
+      throw new AppError('Note ID is invalid', { statusCode: 400, code: 'INVALID_RESOURCE_ID' });
+    }
+
+    const input = noteInput(req.body, { partial: true });
+    const filter = { _id: req.params.id, owner: req.user._id };
+    const previous = await Note.findOne(filter).select('title content contentFormat tags isPinned');
+    if (!previous) {
+      throw new AppError('Note not found', { statusCode: 404, code: 'NOT_FOUND' });
     }
 
     const note = await Note.findOneAndUpdate(
-      { _id: req.params.id, owner: req.user._id },
-      noteInput(req.body, { partial: true }),
+      filter,
+      input,
       { new: true, runValidators: true },
     );
 
     if (!note) {
-      return res.status(404).json({ message: 'Note not found' });
+      throw new AppError('Note not found', { statusCode: 404, code: 'NOT_FOUND' });
     }
 
+    const activities = [];
+    if (
+      (Object.hasOwn(input, 'title') && input.title !== previous.title)
+      || (Object.hasOwn(input, 'content') && input.content !== previous.content)
+      || (Object.hasOwn(input, 'contentFormat') && input.contentFormat !== previous.contentFormat)
+    ) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: 'note.updated',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+
+    if (Object.hasOwn(input, 'tags') && JSON.stringify(input.tags) !== JSON.stringify(previous.tags || [])) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: 'note.tagged',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+
+    if (Object.hasOwn(input, 'isPinned') && input.isPinned !== previous.isPinned) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: input.isPinned ? 'note.pinned' : 'note.unpinned',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+
+    await Promise.all(activities);
     return res.json({ note: publicNote(note) });
   }),
 );
@@ -155,23 +207,22 @@ router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!isValidId(req.params.id)) {
-      return res.status(400).json({ message: 'Note ID is invalid' });
+      throw new AppError('Note ID is invalid', { statusCode: 400, code: 'INVALID_RESOURCE_ID' });
     }
 
     const note = await Note.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
     if (!note) {
-      return res.status(404).json({ message: 'Note not found' });
+      throw new AppError('Note not found', { statusCode: 404, code: 'NOT_FOUND' });
     }
 
+    await recordActivity({
+      userId: req.user._id,
+      type: 'note.deleted',
+      resourceId: note._id,
+      log: req.log,
+    });
     return res.json({ message: 'Note deleted' });
   }),
 );
-
-router.use((error, _req, res, next) => {
-  if (error.status) {
-    return res.status(error.status).json({ message: error.message });
-  }
-  return next(error);
-});
 
 export default router;

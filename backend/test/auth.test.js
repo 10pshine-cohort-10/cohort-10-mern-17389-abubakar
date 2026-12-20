@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import app from '../src/app.js';
+import Activity from '../src/models/Activity.js';
 import Note from '../src/models/Note.js';
 import User from '../src/models/User.js';
 import { AUTH_COOKIE_NAME, createAuthToken } from '../src/utils/authToken.js';
@@ -44,6 +45,11 @@ function cookiePair(response) {
 }
 
 test('signup creates a session without exposing the password hash', async (t) => {
+  const activityRecords = [];
+  stub(t, Activity, 'create', async (input) => {
+    activityRecords.push(input);
+    return input;
+  });
   const user = { _id: userId, email: 'person@example.com', passwordHash: 'never-return-this' };
   stub(t, User, 'create', async (input) => {
     assert.equal(input.email, 'person@example.com');
@@ -74,8 +80,11 @@ test('signup creates a session without exposing the password hash', async (t) =>
   });
   assert.equal(response.status, 201);
   const payload = await response.json();
-  assert.deepEqual(payload.user, { id: userId, email: 'person@example.com' });
+  assert.deepEqual(payload.user, { id: userId, email: 'person@example.com', name: '' });
   assert.equal(JSON.stringify(payload).includes('passwordHash'), false);
+  assert.equal(activityRecords[0].userId, userId);
+  assert.equal(activityRecords[0].type, 'auth.signup');
+  assert.equal(activityRecords[0].description, 'Created an account');
 
   const cookie = response.headers.get('set-cookie');
   assert.match(cookie, new RegExp(`^${AUTH_COOKIE_NAME}=`));
@@ -100,10 +109,18 @@ test('signup rejects duplicate email addresses', async (t) => {
     body: { email: 'person@example.com', password: 'password123' },
   });
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { message: 'An account with this email already exists' });
+  const payload = await response.json();
+  assert.equal(payload.error.code, 'DUPLICATE_RECORD');
+  assert.equal(payload.error.message, 'An account with this email already exists');
+  assert.equal(payload.error.requestId, response.headers.get('x-request-id'));
 });
 
 test('login rejects invalid credentials and issues a cookie for valid credentials', async (t) => {
+  const activityRecords = [];
+  stub(t, Activity, 'create', async (input) => {
+    activityRecords.push(input);
+    return input;
+  });
   const passwordHash = await bcrypt.hash('password123', 4);
   const user = { _id: userId, email: 'person@example.com', passwordHash };
   stub(t, User, 'findOne', (filter) => ({
@@ -126,12 +143,16 @@ test('login rejects invalid credentials and issues a cookie for valid credential
     body: { email: user.email, password: 'password123' },
   });
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).user, { id: userId, email: user.email });
+  assert.deepEqual((await response.json()).user, { id: userId, email: user.email, name: '' });
   assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
+  assert.equal(activityRecords.length, 1);
+  assert.equal(activityRecords[0].type, 'auth.login');
+  assert.equal(JSON.stringify(activityRecords).includes('password123'), false);
 });
 
 test('notes require a session and all note queries are scoped to the current user', async (t) => {
   let createdInput;
+  stub(t, Activity, 'create', async (input) => input);
   const updateFilters = [];
   const deleteFilters = [];
   stub(t, User, 'findById', (id) => ({
@@ -155,6 +176,11 @@ test('notes require a session and all note queries are scoped to the current use
     updateFilters.push(filter);
     return null;
   });
+  stub(t, Note, 'findOne', (filter) => ({
+    select: async () => [userId, otherUserId].includes(filter.owner)
+      ? { title: 'Existing', content: '', contentFormat: 'plain', tags: [], isPinned: false }
+      : null,
+  }));
   stub(t, Note, 'findOneAndDelete', async (filter) => {
     deleteFilters.push(filter);
     return null;
@@ -226,4 +252,24 @@ test('logout clears the authentication cookie', async (t) => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
   assert.match(response.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/i);
+});
+
+test('authenticated logout records activity while clearing the session', async (t) => {
+  const activityRecords = [];
+  stub(t, Activity, 'create', async (input) => {
+    activityRecords.push(input);
+    return input;
+  });
+  stub(t, User, 'findById', (id) => ({
+    select: async () => (id === userId ? { _id: userId, email: 'person@example.com' } : null),
+  }));
+  const baseUrl = await startServer(t);
+  const cookie = `${AUTH_COOKIE_NAME}=${createAuthToken(userId)}`;
+
+  const response = await send(baseUrl, '/api/auth/logout', { method: 'POST', cookie });
+
+  assert.equal(response.status, 200);
+  assert.equal(activityRecords.length, 1);
+  assert.equal(activityRecords[0].userId, userId);
+  assert.equal(activityRecords[0].type, 'auth.logout');
 });

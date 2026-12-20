@@ -1,48 +1,45 @@
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import express from 'express';
+import activityRouter from './routes/activity.js';
 import authRouter from './routes/auth.js';
 import notesRouter from './routes/notes.js';
+import profileRouter from './routes/profile.js';
+import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import requireAuth from './middleware/requireAuth.js';
+import requestLogger from './middleware/requestLogger.js';
+import logger from './utils/logger.js';
 
-const app = express();
 const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,http://127.0.0.1:5173')
   .split(',')
   .map((origin) => origin.trim());
 
-app.use(cors({
-  origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)),
-  credentials: true,
-}));
-app.use(express.json({ limit: '128kb' }));
-app.use(cookieParser());
+export function createApp({ loggerInstance = logger } = {}) {
+  const app = express();
 
-app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok' });
-});
+  app.use(requestLogger(loggerInstance));
+  app.use(cors({
+    origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)),
+    credentials: true,
+  }));
+  app.use(express.json({ limit: '128kb' }));
+  app.use(cookieParser());
 
-app.use('/api/auth', authRouter);
-app.use('/api/notes', requireAuth, notesRouter);
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
 
-app.use((_req, res) => {
-  res.status(404).json({ message: 'Route not found' });
-});
+  app.use('/api/auth', authRouter);
+  app.use('/api/notes', requireAuth, notesRouter);
+  app.use('/api/activity', requireAuth, activityRouter);
+  app.use('/api/profile', requireAuth, profileRouter);
 
-app.use((error, _req, res, _next) => {
-  if (error.type === 'entity.parse.failed') {
-    return res.status(400).json({ message: 'Request body must be valid JSON' });
-  }
+  app.use(notFoundHandler);
+  app.use(createErrorHandler(loggerInstance));
 
-  if (error.type === 'entity.too.large') {
-    return res.status(413).json({ message: 'Request body is too large' });
-  }
+  return app;
+}
 
-  if (error.name === 'ValidationError') {
-    return res.status(400).json({ message: error.message });
-  }
-
-  console.error(error);
-  return res.status(500).json({ message: 'An unexpected server error occurred' });
-});
+const app = createApp();
 
 export default app;
