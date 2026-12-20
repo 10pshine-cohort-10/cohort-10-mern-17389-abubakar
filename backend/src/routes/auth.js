@@ -1,8 +1,10 @@
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import asyncHandler from '../middleware/asyncHandler.js';
-import requireAuth from '../middleware/requireAuth.js';
+import requireAuth, { optionalAuth } from '../middleware/requireAuth.js';
 import User from '../models/User.js';
+import { recordActivity } from '../services/activityService.js';
+import AppError from '../utils/AppError.js';
 import {
   clearAuthCookie,
   createAuthToken,
@@ -15,9 +17,7 @@ const passwordRounds = 12;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function invalidInput(message) {
-  const error = new Error(message);
-  error.status = 400;
-  return error;
+  return new AppError(message, { statusCode: 400, code: 'INVALID_INPUT' });
 }
 
 function parseCredentials(body) {
@@ -73,12 +73,17 @@ router.post(
       user = await User.create({ email, passwordHash });
     } catch (error) {
       if (error.code === 11000) {
-        return res.status(409).json({ message: 'An account with this email already exists' });
+        req.log.warn({ event: 'auth.signup.rejected' }, 'Signup rejected for an existing account');
+        throw new AppError('An account with this email already exists', {
+          statusCode: 409,
+          code: 'DUPLICATE_RECORD',
+        });
       }
       throw error;
     }
 
     issueSession(res, user);
+    await recordActivity({ userId: user._id, type: 'auth.signup', log: req.log });
     return res.status(201).json({ user: publicUser(user) });
   }),
 );
@@ -92,28 +97,33 @@ router.post(
     const passwordMatches = user && await bcrypt.compare(password, user.passwordHash);
 
     if (!passwordMatches) {
-      return res.status(401).json({ message: 'Invalid email or password' });
+      req.log.warn({ event: 'auth.login.failed' }, 'Login rejected');
+      throw new AppError('Invalid email or password', {
+        statusCode: 401,
+        code: 'INVALID_CREDENTIALS',
+      });
     }
 
     issueSession(res, user);
+    await recordActivity({ userId: user._id, type: 'auth.login', log: req.log });
     return res.json({ user: publicUser(user) });
   }),
 );
 
-router.post('/logout', (_req, res) => {
-  clearAuthCookie(res);
-  return res.json({ message: 'Logged out' });
-});
+router.post(
+  '/logout',
+  optionalAuth,
+  asyncHandler(async (req, res) => {
+    if (req.user) {
+      await recordActivity({ userId: req.user._id, type: 'auth.logout', log: req.log });
+    }
+    clearAuthCookie(res);
+    return res.json({ message: 'Logged out' });
+  }),
+);
 
 router.get('/me', requireAuth, (req, res) => {
   res.json({ user: publicUser(req.user) });
-});
-
-router.use((error, _req, res, next) => {
-  if (error.status >= 400 && error.status < 500) {
-    return res.status(error.status).json({ message: error.message });
-  }
-  return next(error);
 });
 
 export default router;

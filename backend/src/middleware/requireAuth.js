@@ -1,30 +1,47 @@
 import mongoose from 'mongoose';
 import User from '../models/User.js';
+import AppError from '../utils/AppError.js';
 import { AUTH_COOKIE_NAME, verifyAuthToken } from '../utils/authToken.js';
 
-export default async function requireAuth(req, res, next) {
+async function findAuthenticatedUser(req) {
   const token = req.cookies?.[AUTH_COOKIE_NAME];
-  if (!token) {
-    return res.status(401).json({ message: 'Authentication required' });
-  }
+  if (!token) return null;
 
   try {
     const payload = verifyAuthToken(token);
     if (typeof payload.sub !== 'string' || !mongoose.isValidObjectId(payload.sub)) {
-      return res.status(401).json({ message: 'Authentication required' });
+      return null;
     }
 
-    const user = await User.findById(payload.sub).select('_id email');
-    if (!user) {
-      return res.status(401).json({ message: 'Authentication required' });
-    }
-
-    req.user = user;
-    return next();
+    return await User.findById(payload.sub).select('_id email');
   } catch (error) {
     if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError' || error.name === 'NotBeforeError') {
-      return res.status(401).json({ message: 'Authentication required' });
+      return null;
     }
+    throw error;
+  }
+}
+
+export async function optionalAuth(req, _res, next) {
+  try {
+    req.user = await findAuthenticatedUser(req);
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export default async function requireAuth(req, _res, next) {
+  try {
+    req.user = await findAuthenticatedUser(req);
+    if (!req.user) {
+      return next(new AppError('Authentication required', {
+        statusCode: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+      }));
+    }
+    return next();
+  } catch (error) {
     return next(error);
   }
 }
