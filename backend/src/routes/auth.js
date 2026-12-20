@@ -1,8 +1,9 @@
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import asyncHandler from '../middleware/asyncHandler.js';
-import requireAuth from '../middleware/requireAuth.js';
+import requireAuth, { optionalAuth } from '../middleware/requireAuth.js';
 import User from '../models/User.js';
+import { recordActivity } from '../services/activityService.js';
 import {
   clearAuthCookie,
   createAuthToken,
@@ -73,12 +74,14 @@ router.post(
       user = await User.create({ email, passwordHash });
     } catch (error) {
       if (error.code === 11000) {
+        req.log.warn({ event: 'auth.signup.rejected' }, 'Signup rejected for an existing account');
         return res.status(409).json({ message: 'An account with this email already exists' });
       }
       throw error;
     }
 
     issueSession(res, user);
+    await recordActivity({ userId: user._id, type: 'auth.signup', log: req.log });
     return res.status(201).json({ user: publicUser(user) });
   }),
 );
@@ -92,18 +95,27 @@ router.post(
     const passwordMatches = user && await bcrypt.compare(password, user.passwordHash);
 
     if (!passwordMatches) {
+      req.log.warn({ event: 'auth.login.failed' }, 'Login rejected');
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
     issueSession(res, user);
+    await recordActivity({ userId: user._id, type: 'auth.login', log: req.log });
     return res.json({ user: publicUser(user) });
   }),
 );
 
-router.post('/logout', (_req, res) => {
-  clearAuthCookie(res);
-  return res.json({ message: 'Logged out' });
-});
+router.post(
+  '/logout',
+  optionalAuth,
+  asyncHandler(async (req, res) => {
+    if (req.user) {
+      await recordActivity({ userId: req.user._id, type: 'auth.logout', log: req.log });
+    }
+    clearAuthCookie(res);
+    return res.json({ message: 'Logged out' });
+  }),
+);
 
 router.get('/me', requireAuth, (req, res) => {
   res.json({ user: publicUser(req.user) });
