@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test:coverage": "cd .. && c8 --reporter=lcov --reporter=text-summary --reports-dir=frontend/coverage node --test frontend/test/api.test.js frontend/test/authValidation.test.js frontend/test/errorBoundary.test.js frontend/test/noteContent.test.js frontend/test/noteWriteQueue.test.js frontend/test/profileValidation.test.js",
     "test": "node --test"
   },
   "dependencies": {
@@ -19,5 +20,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "vite": "^6.0.7"
+  },
+  "devDependencies": {
+    "c8": "^12.0.0"
   }
 }

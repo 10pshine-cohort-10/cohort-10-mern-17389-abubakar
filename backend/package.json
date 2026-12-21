@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "check": "node --check src/server.js && node --check src/app.js && node --check src/models/Note.js && node --check src/models/User.js && node --check src/routes/notes.js && node --check src/routes/auth.js && node --check src/middleware/asyncHandler.js && node --check src/middleware/requireAuth.js && node --check src/utils/authToken.js && node --check src/utils/noteContent.js",
+    "check": "node --check src/server.js && node --check src/app.js && node --check src/models/Activity.js && node --check src/models/Note.js && node --check src/models/User.js && node --check src/routes/activity.js && node --check src/routes/notes.js && node --check src/routes/auth.js && node --check src/routes/profile.js && node --check src/middleware/asyncHandler.js && node --check src/middleware/errorHandler.js && node --check src/middleware/requireAuth.js && node --check src/middleware/requestLogger.js && node --check src/services/activityService.js && node --check src/utils/AppError.js && node --check src/utils/authToken.js && node --check src/utils/logger.js && node --check src/utils/noteContent.js && node --check src/utils/password.js",
+    "test:coverage": "cd .. && c8 --reporter=lcov --reporter=text-summary --reports-dir=backend/coverage node --test backend/test/activity.test.js backend/test/auth.test.js backend/test/errorHandling.test.js backend/test/logging.test.js backend/test/note-content.test.js backend/test/profile.test.js",
     "test": "node --test"
   },
   "dependencies": {
@@ -16,10 +17,12 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^8.9.5",
+    "mongoose": "^9.13.6",
+    "pino": "^10.4.0",
     "sanitize-html": "^2.18.2"
   },
   "devDependencies": {
+    "c8": "^12.0.0",
     "nodemon": "^3.1.9"
   }
 }

@@ -2,6 +2,12 @@ import mongoose from 'mongoose';
 
 const userSchema = new mongoose.Schema(
   {
+    name: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 80,
+    },
     email: {
       type: String,
       required: true,
