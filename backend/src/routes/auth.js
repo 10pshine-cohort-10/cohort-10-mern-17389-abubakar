@@ -4,6 +4,7 @@ import asyncHandler from '../middleware/asyncHandler.js';
 import requireAuth, { optionalAuth } from '../middleware/requireAuth.js';
 import User from '../models/User.js';
 import { recordActivity } from '../services/activityService.js';
+import AppError from '../utils/AppError.js';
 import {
   clearAuthCookie,
   createAuthToken,
@@ -16,9 +17,7 @@ const passwordRounds = 12;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function invalidInput(message) {
-  const error = new Error(message);
-  error.status = 400;
-  return error;
+  return new AppError(message, { statusCode: 400, code: 'INVALID_INPUT' });
 }
 
 function parseCredentials(body) {
@@ -75,7 +74,10 @@ router.post(
     } catch (error) {
       if (error.code === 11000) {
         req.log.warn({ event: 'auth.signup.rejected' }, 'Signup rejected for an existing account');
-        return res.status(409).json({ message: 'An account with this email already exists' });
+        throw new AppError('An account with this email already exists', {
+          statusCode: 409,
+          code: 'DUPLICATE_RECORD',
+        });
       }
       throw error;
     }
@@ -96,7 +98,10 @@ router.post(
 
     if (!passwordMatches) {
       req.log.warn({ event: 'auth.login.failed' }, 'Login rejected');
-      return res.status(401).json({ message: 'Invalid email or password' });
+      throw new AppError('Invalid email or password', {
+        statusCode: 401,
+        code: 'INVALID_CREDENTIALS',
+      });
     }
 
     issueSession(res, user);
@@ -119,13 +124,6 @@ router.post(
 
 router.get('/me', requireAuth, (req, res) => {
   res.json({ user: publicUser(req.user) });
-});
-
-router.use((error, _req, res, next) => {
-  if (error.status >= 400 && error.status < 500) {
-    return res.status(error.status).json({ message: error.message });
-  }
-  return next(error);
 });
 
 export default router;

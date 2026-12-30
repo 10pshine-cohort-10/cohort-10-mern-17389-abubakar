@@ -67,7 +67,10 @@ test('HTTP logs include request IDs and status without query secrets, cookies, o
     headers: { Cookie: `${AUTH_COOKIE_NAME}=${createAuthToken(userId)}` },
   });
   assert.equal(failed.status, 500);
-  assert.deepEqual(await failed.json(), { message: 'An unexpected server error occurred' });
+  const errorPayload = await failed.json();
+  assert.equal(errorPayload.error.code, 'INTERNAL_SERVER_ERROR');
+  assert.equal(errorPayload.error.message, 'An unexpected server error occurred');
+  assert.equal(errorPayload.error.requestId, failed.headers.get('x-request-id'));
   await flush(logger);
 
   const serializedLogs = lines.join('');

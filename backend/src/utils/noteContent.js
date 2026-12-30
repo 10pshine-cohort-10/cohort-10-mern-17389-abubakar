@@ -1,4 +1,5 @@
 import sanitizeHtml from 'sanitize-html';
+import AppError from './AppError.js';
 
 export const MAX_NOTE_CONTENT_LENGTH = 100000;
 
@@ -39,9 +40,10 @@ const richTextOptions = {
 export function sanitizeNoteContent(content) {
   const sanitized = sanitizeHtml(content, richTextOptions).trim();
   if (sanitized.length > MAX_NOTE_CONTENT_LENGTH) {
-    const error = new Error('Content must be 100,000 characters or fewer');
-    error.status = 400;
-    throw error;
+    throw new AppError('Content must be 100,000 characters or fewer', {
+      statusCode: 400,
+      code: 'INVALID_INPUT',
+    });
   }
   return sanitized;
 }

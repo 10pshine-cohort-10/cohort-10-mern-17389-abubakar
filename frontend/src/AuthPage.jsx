@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, LoaderCircle } from 'lucide-react';
 import { useAuth } from './AuthContext.jsx';
 import { validateAuthForm } from './authValidation.js';
+import ErrorMessage from './ErrorMessage.jsx';
 
 export default function AuthPage() {
   const { login, signup } = useAuth();
@@ -93,7 +94,7 @@ export default function AuthPage() {
               />
             </>
           )}
-          {error && <p className="auth-error" role="alert">{error}</p>}
+          <ErrorMessage message={error} className="auth-error" />
           <button className="button button-primary auth-submit" type="submit" disabled={submitting}>
             {submitting ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}
             {submitting ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}

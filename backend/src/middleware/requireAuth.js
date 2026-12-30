@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import User from '../models/User.js';
+import AppError from '../utils/AppError.js';
 import { AUTH_COOKIE_NAME, verifyAuthToken } from '../utils/authToken.js';
 
 async function findAuthenticatedUser(req) {
@@ -30,11 +31,14 @@ export async function optionalAuth(req, _res, next) {
   }
 }
 
-export default async function requireAuth(req, res, next) {
+export default async function requireAuth(req, _res, next) {
   try {
     req.user = await findAuthenticatedUser(req);
     if (!req.user) {
-      return res.status(401).json({ message: 'Authentication required' });
+      return next(new AppError('Authentication required', {
+        statusCode: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+      }));
     }
     return next();
   } catch (error) {
