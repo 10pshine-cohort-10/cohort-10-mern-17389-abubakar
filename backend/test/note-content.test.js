@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import app from '../src/app.js';
+import Activity from '../src/models/Activity.js';
 import Note from '../src/models/Note.js';
 import User from '../src/models/User.js';
 import { AUTH_COOKIE_NAME, createAuthToken } from '../src/utils/authToken.js';
@@ -43,6 +44,7 @@ function send(baseUrl, path, body, method = 'POST', cookie) {
 test('rich-text create and update store sanitized HTML while legacy content remains plain text', async (t) => {
   const createdInputs = [];
   const updatedInputs = [];
+  stub(t, Activity, 'create', async (input) => input);
   stub(t, User, 'findById', (id) => ({
     select: async () => (id === userId ? { _id: id, email: 'person@example.com' } : null),
   }));
@@ -55,6 +57,15 @@ test('rich-text create and update store sanitized HTML while legacy content rema
     updatedInputs.push(input);
     return makeNote(input);
   });
+  stub(t, Note, 'findOne', () => ({
+    select: async () => ({
+      title: 'Formatted note',
+      content: '',
+      contentFormat: 'plain',
+      tags: [],
+      isPinned: false,
+    }),
+  }));
 
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');

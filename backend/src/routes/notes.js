@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import asyncHandler from '../middleware/asyncHandler.js';
+import { recordActivity } from '../services/activityService.js';
 import Note from '../models/Note.js';
 import { MAX_NOTE_CONTENT_LENGTH, sanitizeNoteContent } from '../utils/noteContent.js';
 
@@ -126,6 +127,31 @@ router.post(
   '/',
   asyncHandler(async (req, res) => {
     const note = await Note.create({ ...noteInput(req.body), owner: req.user._id });
+    const activities = [
+      recordActivity({
+        userId: req.user._id,
+        type: 'note.created',
+        resourceId: note._id,
+        log: req.log,
+      }),
+    ];
+    if (note.tags.length) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: 'note.tagged',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+    if (note.isPinned) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: 'note.pinned',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+    await Promise.all(activities);
     res.status(201).json({ note: publicNote(note) });
   }),
 );
@@ -137,9 +163,16 @@ router.patch(
       return res.status(400).json({ message: 'Note ID is invalid' });
     }
 
+    const input = noteInput(req.body, { partial: true });
+    const filter = { _id: req.params.id, owner: req.user._id };
+    const previous = await Note.findOne(filter).select('title content contentFormat tags isPinned');
+    if (!previous) {
+      return res.status(404).json({ message: 'Note not found' });
+    }
+
     const note = await Note.findOneAndUpdate(
-      { _id: req.params.id, owner: req.user._id },
-      noteInput(req.body, { partial: true }),
+      filter,
+      input,
       { new: true, runValidators: true },
     );
 
@@ -147,6 +180,39 @@ router.patch(
       return res.status(404).json({ message: 'Note not found' });
     }
 
+    const activities = [];
+    if (
+      (Object.hasOwn(input, 'title') && input.title !== previous.title)
+      || (Object.hasOwn(input, 'content') && input.content !== previous.content)
+      || (Object.hasOwn(input, 'contentFormat') && input.contentFormat !== previous.contentFormat)
+    ) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: 'note.updated',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+
+    if (Object.hasOwn(input, 'tags') && JSON.stringify(input.tags) !== JSON.stringify(previous.tags || [])) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: 'note.tagged',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+
+    if (Object.hasOwn(input, 'isPinned') && input.isPinned !== previous.isPinned) {
+      activities.push(recordActivity({
+        userId: req.user._id,
+        type: input.isPinned ? 'note.pinned' : 'note.unpinned',
+        resourceId: note._id,
+        log: req.log,
+      }));
+    }
+
+    await Promise.all(activities);
     return res.json({ note: publicNote(note) });
   }),
 );
@@ -163,6 +229,12 @@ router.delete(
       return res.status(404).json({ message: 'Note not found' });
     }
 
+    await recordActivity({
+      userId: req.user._id,
+      type: 'note.deleted',
+      resourceId: note._id,
+      log: req.log,
+    });
     return res.json({ message: 'Note deleted' });
   }),
 );
