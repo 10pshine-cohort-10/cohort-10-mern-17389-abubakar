@@ -23,7 +23,7 @@ export class ApiError extends Error {
 }
 
 function isProtectedRequest(path) {
-  return path.startsWith('/notes') || path.startsWith('/activity');
+  return path.startsWith('/notes') || path.startsWith('/activity') || path.startsWith('/profile');
 }
 
 function errorMessageFor(status, payload, path) {
@@ -130,4 +130,16 @@ export const activityApi = {
     });
     return request(`/activity?${params}`);
   },
+};
+
+export const profileApi = {
+  get: () => request('/profile'),
+  update: (profile) => request('/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(profile),
+  }),
+  changePassword: (passwords) => request('/profile/password', {
+    method: 'PATCH',
+    body: JSON.stringify(passwords),
+  }),
 };

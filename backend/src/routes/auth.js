@@ -1,10 +1,10 @@
-import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import asyncHandler from '../middleware/asyncHandler.js';
 import requireAuth, { optionalAuth } from '../middleware/requireAuth.js';
 import User from '../models/User.js';
 import { recordActivity } from '../services/activityService.js';
 import AppError from '../utils/AppError.js';
+import { hashPassword, isValidPassword, PASSWORD_POLICY_MESSAGE, verifyPassword } from '../utils/password.js';
 import {
   clearAuthCookie,
   createAuthToken,
@@ -13,7 +13,6 @@ import {
 } from '../utils/authToken.js';
 
 const router = Router();
-const passwordRounds = 12;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function invalidInput(message) {
@@ -38,12 +37,8 @@ function parseCredentials(body) {
     throw invalidInput('Enter a valid email address');
   }
 
-  if (
-    typeof body.password !== 'string'
-    || body.password.length < 8
-    || Buffer.byteLength(body.password, 'utf8') > 72
-  ) {
-    throw invalidInput('Password must be at least 8 characters and no more than 72 UTF-8 bytes');
+  if (!isValidPassword(body.password)) {
+    throw invalidInput(PASSWORD_POLICY_MESSAGE);
   }
 
   return { email, password: body.password };
@@ -53,6 +48,7 @@ function publicUser(user) {
   return {
     id: user._id.toString(),
     email: user.email,
+    name: user.name || '',
   };
 }
 
@@ -66,7 +62,7 @@ router.post(
   asyncHandler(async (req, res) => {
     assertJwtSecret();
     const { email, password } = parseCredentials(req.body);
-    const passwordHash = await bcrypt.hash(password, passwordRounds);
+    const passwordHash = await hashPassword(password);
 
     let user;
     try {
@@ -94,7 +90,7 @@ router.post(
     assertJwtSecret();
     const { email, password } = parseCredentials(req.body);
     const user = await User.findOne({ email }).select('+passwordHash');
-    const passwordMatches = user && await bcrypt.compare(password, user.passwordHash);
+    const passwordMatches = user && await verifyPassword(password, user.passwordHash);
 
     if (!passwordMatches) {
       req.log.warn({ event: 'auth.login.failed' }, 'Login rejected');

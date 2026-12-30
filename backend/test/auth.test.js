@@ -80,7 +80,7 @@ test('signup creates a session without exposing the password hash', async (t) =>
   });
   assert.equal(response.status, 201);
   const payload = await response.json();
-  assert.deepEqual(payload.user, { id: userId, email: 'person@example.com' });
+  assert.deepEqual(payload.user, { id: userId, email: 'person@example.com', name: '' });
   assert.equal(JSON.stringify(payload).includes('passwordHash'), false);
   assert.equal(activityRecords[0].userId, userId);
   assert.equal(activityRecords[0].type, 'auth.signup');
@@ -143,7 +143,7 @@ test('login rejects invalid credentials and issues a cookie for valid credential
     body: { email: user.email, password: 'password123' },
   });
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).user, { id: userId, email: user.email });
+  assert.deepEqual((await response.json()).user, { id: userId, email: user.email, name: '' });
   assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
   assert.equal(activityRecords.length, 1);
   assert.equal(activityRecords[0].type, 'auth.login');

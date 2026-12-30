@@ -63,6 +63,15 @@ export function AuthProvider({ children }) {
     setNotice('');
   }
 
+  function updateAuthenticatedUser(profile) {
+    setUser((currentUser) => currentUser && ({
+      ...currentUser,
+      id: profile.id,
+      name: profile.name,
+      email: profile.email,
+    }));
+  }
+
   const value = {
     user,
     status,
@@ -71,6 +80,7 @@ export function AuthProvider({ children }) {
     login,
     signup,
     logout,
+    updateAuthenticatedUser,
     retry: loadCurrentUser,
     clearNotice: () => setNotice(''),
   };
